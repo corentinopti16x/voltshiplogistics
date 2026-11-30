@@ -380,3 +380,47 @@ export async function applySkuFixes(picks: Array<{ key: string; sku: string }>):
   }
   return result;
 }
+
+export type AutoSkuResult = {
+  clients: number;
+  written: number;
+  failed: Array<{ title: string; error: string }>;
+  skippedClients: string[];
+};
+
+/**
+ * Automatic SKU on new products (decided by Corentin on 30/11/2026). ECCANG ignores an order
+ * line without SKU without telling anyone (the order leaves incomplete), but blocks an order
+ * whose SKU it does not know. So every active variant with NO SKU on Shopify gets one written
+ * by the app: the same readable proposal as « Corriger les SKU ». The warehouse then blocks the
+ * order until the Data agent links the product, instead of shipping it without the item.
+ *
+ * Only empty SKUs are written (a SKU shared with another item is left to the manual screen),
+ * never on service lines (shipping insurance, free shipping…), and only for clients whose
+ * `shopify_sku_autowrite` is on (off = we never write in their store).
+ */
+export async function autoWriteMissingSkus(options: { limitPerClient?: number } = {}): Promise<AutoSkuResult> {
+  const admin = createAdminClient();
+  const result: AutoSkuResult = { clients: 0, written: 0, failed: [], skippedClients: [] };
+  const { data: clients, error } = await admin.from("clients").select("id, name, shopify_sku_autowrite");
+  if (error) throw error;
+  const shops = await loadShops();
+  const withShop = new Set(shops.map((shop) => shop.client_id));
+  for (const client of clients ?? []) {
+    if (!withShop.has(client.id)) continue;
+    if (!client.shopify_sku_autowrite) {
+      result.skippedClients.push(client.name);
+      continue;
+    }
+    const list = await loadSkuFixList({ clientId: client.id, all: true, limit: options.limitPerClient ?? 100 });
+    const picks = list.items
+      .filter((item) => item.kind === "missing" && !item.service && !item.alreadyFixed && item.proposal)
+      .map((item) => ({ key: item.key, sku: item.proposal }));
+    if (picks.length === 0) continue;
+    result.clients += 1;
+    const done = await applySkuFixes(picks);
+    result.written += done.written;
+    result.failed.push(...done.failed.map((fail) => ({ ...fail, title: `${client.name} · ${fail.title}` })));
+  }
+  return result;
+}
