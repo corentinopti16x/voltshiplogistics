@@ -22,7 +22,7 @@
     },
     {
       "path": "/api/cron/product-reconcile",
-      "schedule": "8,18,28,38,48,58 * * * *"
+      "schedule": "*/5 * * * *"
     },
     {
       "path": "/api/cron/grid-activation",

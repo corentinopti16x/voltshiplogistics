@@ -1,4 +1,5 @@
 import { isSuspiciousOrder } from "../shopify/order-cache";
+import { isServiceLine } from "../shopify/sku-fix-core";
 
 /**
  * Commandes à vérifier. Pure rules, shared by the Shopify webhook and the backfill.
@@ -11,6 +12,7 @@ export const ORDER_ALERT_REASONS = [
   "discount_abuse",
   "quantity_spike",
   "gift_abuse",
+  "missing_sku",
 ] as const;
 export type OrderAlertReason = (typeof ORDER_ALERT_REASONS)[number];
 
@@ -48,6 +50,10 @@ export const ORDER_ALERT_LABELS: Record<OrderAlertReason, { title: string; help:
     title: "Cadeau en trop",
     help: "Article offert en quantité 2 ou plus, ou plus d'articles offerts que de produits payés : la quantité du cadeau est à bloquer à 1 dans la boutique. On expédie la quantité prévue par l'offre.",
   },
+  missing_sku: {
+    title: "Article sans SKU",
+    help: "Un article de la commande n'a pas de SKU sur Shopify : l'entrepôt ne le voit pas et la commande partirait sans lui. Relier le produit avant l'expédition.",
+  },
 };
 
 export type OrderAnomalyInput = {
@@ -60,7 +66,15 @@ export type OrderAnomalyInput = {
   discountCodes?: Array<{ code?: string | null } | string> | null;
   units: number;
   /** Order lines, to spot free gifts taken several times. */
-  lines?: Array<{ title?: string | null; name?: string | null; price?: unknown; quantity?: unknown }> | null;
+  lines?: Array<{
+    title?: string | null;
+    name?: string | null;
+    price?: unknown;
+    quantity?: unknown;
+    /** Shopify line SKU, as frozen at purchase time. */
+    sku?: string | null;
+    requires_shipping?: boolean | null;
+  }> | null;
 };
 
 export type OrderAnomalyDetails = {
@@ -73,6 +87,8 @@ export type OrderAnomalyDetails = {
   /** Units of free gift lines / of paid lines (when the lines were given). */
   gift_units?: number;
   paid_units?: number;
+  /** Titles of the physical lines without SKU (ECCANG drops them silently). */
+  missing_sku_lines?: string[];
 };
 
 function amount(value: unknown) {
@@ -123,6 +139,15 @@ export function detectOrderAnomalies(input: OrderAnomalyInput): {
     if (giftUnits > 0 && (biggestGift >= 2 || giftUnits > paidUnits)) reasons.push("gift_abuse");
   }
 
+  // A shipped line without SKU is skipped by ECCANG without any warning: the parcel leaves
+  // without it (Belorna packs, EstroControl). Service lines (insurance, shipping) have none on purpose.
+  const missingSku = (input.lines ?? [])
+    .filter((line) => "sku" in line && !(line.sku ?? "").trim())
+    .filter((line) => line.requires_shipping !== false && (Number(line.quantity) || 0) > 0)
+    .map((line) => (line.title ?? line.name ?? "").trim())
+    .filter((title) => !isServiceLine(title));
+  if (missingSku.length > 0) reasons.push("missing_sku");
+
   return {
     reasons,
     details: {
@@ -133,6 +158,7 @@ export function detectOrderAnomalies(input: OrderAnomalyInput): {
       discount_codes: codes,
       units,
       ...(giftUnits != null ? { gift_units: giftUnits, paid_units: paidUnits } : {}),
+      ...(missingSku.length > 0 ? { missing_sku_lines: missingSku.map((title) => title || "Article sans titre") } : {}),
     },
   };
 }
