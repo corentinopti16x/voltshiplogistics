@@ -276,6 +276,7 @@ export type SkuFixResult = { written: number; failed: Array<{ title: string; err
  */
 export async function applySkuFixes(
   picks: Array<{ key: string; sku: string; productId?: string | null }>,
+  options: { pushToEccang?: boolean } = {},
 ): Promise<SkuFixResult> {
   const admin = createAdminClient();
   const result: SkuFixResult = { written: 0, failed: [] };
@@ -381,6 +382,9 @@ export async function applySkuFixes(
   }
   for (const clientId of touchedClients) await refreshClientEffectiveSkus(clientId);
   // Same SKU in the warehouse: create / update the product in ECCANG (no-op when not connected).
+  // Not for automatic SKUs: an empty ECCANG product turns « SKU non reconnu » into a misleading
+  // « stock insuffisant » (decided 30/11/2026); the Data agent maps the SKU in ECCANG instead.
+  if (options.pushToEccang === false) return result;
   for (const [productId, clientId] of touchedProducts) {
     const { data: product } = await admin.from("products_cache").select("*").eq("id", productId).maybeSingle();
     if (product) await pushProductIfEnabled(clientId, product as ProductRow);
@@ -486,7 +490,7 @@ export async function autoWriteMissingSkus(options: { limitPerClient?: number; b
         .map((item) => ({ key: item.key, sku: item.proposal, productId: item.liveProductId }));
       if (picks.length === 0) continue;
       result.clients += 1;
-      const done = await applySkuFixes(picks);
+      const done = await applySkuFixes(picks, { pushToEccang: false });
       result.written += done.written;
       result.failed.push(...done.failed.map((fail) => ({ ...fail, title: `${client.name} · ${fail.title}` })));
     } catch (failure) {
