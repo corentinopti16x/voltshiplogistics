@@ -57,6 +57,8 @@ export type SkuFixItem = {
   alreadyFixed: boolean;
   /** Shipping insurance, free shipping…: not goods, not ticked by default. */
   service: boolean;
+  /** Shopify product the variant belongs to TODAY (live read), null when Shopify no longer has it. */
+  liveProductId: string | null;
 };
 
 export type SkuFixList = {
@@ -169,7 +171,7 @@ export async function loadSkuFixList(options: { clientId?: string | null; all?: 
 
   // Live Shopify read (titles of options, current SKU), one batch per shop.
   const liveErrors: string[] = [];
-  const live = new Map<string, { productTitle: string; vendor: string; variantTitle: string; sku: string | null }>();
+  const live = new Map<string, { productId: string; productTitle: string; vendor: string; variantTitle: string; sku: string | null }>();
   for (const shop of shops) {
     const ids = listed.filter((row) => row.shop_id === shop.id).map((row) => row.shopify_variant_id);
     if (ids.length === 0) continue;
@@ -259,6 +261,7 @@ export async function loadSkuFixList(options: { clientId?: string | null; all?: 
       // The SKU was changed on Shopify by someone else and no longer clashes: next sync fixes it.
       alreadyFixed: Boolean(detail && currentSku && currentSku !== (row.shopify_sku?.trim() || null) && sharedWith.length === 0),
       service: isServiceLine(detail?.productTitle ?? row.title),
+      liveProductId: detail?.productId ?? null,
     };
   });
   return { items, clients, total: broken.length, sold, liveErrors };
@@ -271,10 +274,14 @@ export type SkuFixResult = { written: number; failed: Array<{ title: string; err
  * Voltship product (the old code is kept so past sales stay attached), product SKU when it was
  * the old `SHOPIFY-…` code, and the client's effective SKUs.
  */
-export async function applySkuFixes(picks: Array<{ key: string; sku: string }>): Promise<SkuFixResult> {
+export async function applySkuFixes(
+  picks: Array<{ key: string; sku: string; productId?: string | null }>,
+): Promise<SkuFixResult> {
   const admin = createAdminClient();
   const result: SkuFixResult = { written: 0, failed: [] };
   const wanted = new Map(picks.map((pick) => [pick.key, pick.sku.trim()]));
+  // Product the variant belongs to on Shopify today (a re-created product changes it).
+  const productOf = new Map(picks.filter((pick) => pick.productId).map((pick) => [pick.key, String(pick.productId)]));
   if (wanted.size === 0) return result;
   const rows: VariantRow[] = [];
   const keys = [...wanted.keys()];
@@ -324,7 +331,7 @@ export async function applySkuFixes(picks: Array<{ key: string; sku: string }>):
   const shops = new Map((await loadShops()).map((shop) => [shop.id, shop]));
   const byProduct = new Map<string, VariantRow[]>();
   for (const row of accepted) {
-    const key = `${row.shop_id}|${row.shopify_product_id}`;
+    const key = `${row.shop_id}|${productOf.get(row.id) ?? row.shopify_product_id}`;
     byProduct.set(key, [...(byProduct.get(key) ?? []), row]);
   }
   const touchedClients = new Set<string>();
@@ -473,8 +480,10 @@ export async function autoWriteMissingSkus(options: { limitPerClient?: number; b
       const list = await loadSkuFixList({ clientId: client.id, all: true, limit: options.limitPerClient ?? 60 });
       result.errors.push(...list.liveErrors.map((message) => `${client.name}: ${message}`));
       const picks = list.items
-        .filter((item) => item.kind === "missing" && !item.service && !item.alreadyFixed && item.proposal)
-        .map((item) => ({ key: item.key, sku: item.proposal }));
+        // Only variants Shopify still has: one deleted variant in a product's batch made Shopify
+        // refuse the whole product (LED Drawing Board, Wallcade… stayed without SKU).
+        .filter((item) => item.kind === "missing" && !item.service && !item.alreadyFixed && item.proposal && item.liveProductId)
+        .map((item) => ({ key: item.key, sku: item.proposal, productId: item.liveProductId }));
       if (picks.length === 0) continue;
       result.clients += 1;
       const done = await applySkuFixes(picks);
