@@ -384,9 +384,43 @@ export async function applySkuFixes(picks: Array<{ key: string; sku: string }>):
 export type AutoSkuResult = {
   clients: number;
   written: number;
+  cleared: number;
   failed: Array<{ title: string; error: string }>;
   skippedClients: string[];
+  errors: string[];
 };
+
+/** A SKU this module would have proposed for a service line (country prefix + service word + index). */
+const AUTO_SERVICE_SKU = /^[A-Z]{2}-.*(VERSAND|SPEDIZIONE|SHIPPING|LIVRAISON|ASSURANCE|INSURANCE|GARANTIE|WARRANTY|PROTECTION|ENVIO|SEGURO)[A-Z0-9-]*-\d{2}$/;
+
+/**
+ * Service lines (shipping insurance, free shipping…) must keep an EMPTY SKU: ECCANG ignores
+ * them, whereas any SKU it does not know blocks the whole order. Clears the SKUs this module
+ * wrote on such lines before the service words were complete (Versandschutz, Spedizione…).
+ */
+async function clearAutoServiceSkus(clientId: string, shops: Map<string, ShopRow>) {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("shopify_products_cache")
+    .select("id, shop_id, shopify_product_id, shopify_variant_id, title, shopify_sku")
+    .eq("client_id", clientId)
+    .eq("status", "active")
+    .not("shopify_sku", "is", null);
+  if (error) throw error;
+  let cleared = 0;
+  for (const row of data ?? []) {
+    const sku = (row.shopify_sku ?? "").trim();
+    if (!sku || !isServiceLine(row.title) || !AUTO_SERVICE_SKU.test(sku)) continue;
+    const shop = shops.get(row.shop_id);
+    if (!shop) continue;
+    const token = await accessTokenForConnectedShop(shop);
+    await updateVariantSkus(shop.shopify_domain, token, row.shopify_product_id, [{ variantId: row.shopify_variant_id, sku: "" }]);
+    await admin.from("shopify_products_cache").update({ shopify_sku: null }).eq("id", row.id);
+    cleared += 1;
+  }
+  if (cleared) await refreshClientEffectiveSkus(clientId);
+  return cleared;
+}
 
 /**
  * Automatic SKU on new products (decided by Corentin on 30/11/2026). ECCANG ignores an order
@@ -397,30 +431,59 @@ export type AutoSkuResult = {
  *
  * Only empty SKUs are written (a SKU shared with another item is left to the manual screen),
  * never on service lines (shipping insurance, free shipping…), and only for clients whose
- * `shopify_sku_autowrite` is on (off = we never write in their store).
+ * `shopify_sku_autowrite` is on. Each client is handled on its own (one failure does not stop
+ * the others), smallest backlog first, within a time budget so the cron never times out.
  */
-export async function autoWriteMissingSkus(options: { limitPerClient?: number } = {}): Promise<AutoSkuResult> {
+export async function autoWriteMissingSkus(options: { limitPerClient?: number; budgetMs?: number } = {}): Promise<AutoSkuResult> {
+  const started = Date.now();
+  const budget = options.budgetMs ?? 200_000;
   const admin = createAdminClient();
-  const result: AutoSkuResult = { clients: 0, written: 0, failed: [], skippedClients: [] };
+  const result: AutoSkuResult = { clients: 0, written: 0, cleared: 0, failed: [], skippedClients: [], errors: [] };
   const { data: clients, error } = await admin.from("clients").select("id, name, shopify_sku_autowrite");
   if (error) throw error;
   const shops = await loadShops();
+  const shopById = new Map(shops.map((shop) => [shop.id, shop]));
   const withShop = new Set(shops.map((shop) => shop.client_id));
-  for (const client of clients ?? []) {
-    if (!withShop.has(client.id)) continue;
+
+  // Smallest backlog first: a big store (hundreds of variants) never starves the others.
+  const { data: backlogRows } = await admin
+    .from("shopify_products_cache")
+    .select("client_id")
+    .eq("status", "active")
+    .like("sku", "SHOPIFY-%")
+    .is("shopify_sku", null);
+  const backlog = new Map<string, number>();
+  for (const row of backlogRows ?? []) backlog.set(row.client_id, (backlog.get(row.client_id) ?? 0) + 1);
+
+  const order = (clients ?? [])
+    .filter((client) => withShop.has(client.id))
+    .sort((a, b) => (backlog.get(a.id) ?? 0) - (backlog.get(b.id) ?? 0));
+  for (const client of order) {
     if (!client.shopify_sku_autowrite) {
       result.skippedClients.push(client.name);
       continue;
     }
-    const list = await loadSkuFixList({ clientId: client.id, all: true, limit: options.limitPerClient ?? 100 });
-    const picks = list.items
-      .filter((item) => item.kind === "missing" && !item.service && !item.alreadyFixed && item.proposal)
-      .map((item) => ({ key: item.key, sku: item.proposal }));
-    if (picks.length === 0) continue;
-    result.clients += 1;
-    const done = await applySkuFixes(picks);
-    result.written += done.written;
-    result.failed.push(...done.failed.map((fail) => ({ ...fail, title: `${client.name} · ${fail.title}` })));
+    if (Date.now() - started > budget) {
+      result.errors.push(`${client.name}: reporté au prochain passage (temps écoulé)`);
+      continue;
+    }
+    try {
+      result.cleared += await clearAutoServiceSkus(client.id, shopById);
+      if (!backlog.get(client.id)) continue;
+      const list = await loadSkuFixList({ clientId: client.id, all: true, limit: options.limitPerClient ?? 60 });
+      result.errors.push(...list.liveErrors.map((message) => `${client.name}: ${message}`));
+      const picks = list.items
+        .filter((item) => item.kind === "missing" && !item.service && !item.alreadyFixed && item.proposal)
+        .map((item) => ({ key: item.key, sku: item.proposal }));
+      if (picks.length === 0) continue;
+      result.clients += 1;
+      const done = await applySkuFixes(picks);
+      result.written += done.written;
+      result.failed.push(...done.failed.map((fail) => ({ ...fail, title: `${client.name} · ${fail.title}` })));
+    } catch (failure) {
+      result.errors.push(`${client.name}: ${failure instanceof Error ? failure.message : "échec"}`);
+    }
   }
+  console.log("[auto-sku]", JSON.stringify(result));
   return result;
 }
