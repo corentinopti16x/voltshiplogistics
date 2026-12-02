@@ -1,5 +1,7 @@
 import "server-only";
 
+import { isServiceLine } from "@/lib/shopify/sku-fix-core";
+
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadVariantSkuResolver } from "@/lib/shopify/sku-resolve";
 import {
@@ -129,6 +131,8 @@ async function stampProduct(product: ProductRow, stamp: Partial<EccangStamp> & {
  * Stores the result on products_cache.quote_json._eccang {pushed_at, sku, action, error}.
  */
 export async function pushProduct(clientId: string, product: ProductRow, config?: ClientEccangConfig) {
+  // Shipping insurance, free shipping, protections: not goods, never a warehouse product.
+  if (isServiceLine(product.title)) throw new Error("Ligne de service (assurance, livraison…) : pas de fiche ECCANG.");
   const cfg = config ?? (await getCredentialsForClient(clientId));
   const { credentials } = requireEccangClient(cfg);
   const payload = mapProductToEccang(product);
@@ -186,7 +190,7 @@ export async function pushValidatedProducts(clientId: string) {
 /** Hook: called after a quote is accepted. Never throws (the accept already succeeded). */
 export async function pushProductIfEnabled(clientId: string, product: ProductRow) {
   const { active, config } = await isEccangActive(clientId);
-  if (!active || !config || !product.sku) return null;
+  if (!active || !config || !product.sku || isServiceLine(product.title)) return null;
   try {
     return await pushProduct(clientId, product, config);
   } catch {

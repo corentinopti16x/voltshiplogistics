@@ -127,7 +127,9 @@ export function mapProductToEccang(product: ProductRow): EccangProductPayload {
   const declaredValue = quoteNumber(product, "declared_value_usd") ?? ECCANG_DECLARED_VALUE_USD;
   const payload: EccangProductPayload = {
     product_sku: product.sku.trim(),
-    reference_no: product.id,
+    // No reference_no: ECCANG stores it as the « code personnalisé » (自定义编码), max 20
+    // characters and frozen after creation. Our 36-character id locked the products (no more
+    // edits of name, declaration or weight in ECCANG). The SKU is enough to find the product.
     // Warehouse staff read the Chinese name; the English one stays the shop title.
     product_title: (declaredZh ?? title).slice(0, 255),
     product_title_en: title,
