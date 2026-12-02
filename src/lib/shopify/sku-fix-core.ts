@@ -121,7 +121,7 @@ function normVariant(title: string | null) {
 
 /** Order lines that are not goods (shipping insurance, free shipping…): not ticked by default. */
 export function isServiceLine(title: string) {
-  return /\b(assurance|insurance|livraison|shipping|delivery|frais de port|pourboire|garantie|warranty|(package|order|parcel) protection|versandschutz|versand|versicherung|spedizione|spedizioni|assicurazione|garanzia|envio|seguro|verzending|verzekering|gift wrap)\b/i.test(
+  return /\b(assurance|insurance|livraison|shipping|delivery|frais de port|pourboire|garantie|warranty|(package|order|parcel) protection|versandschutz|versand|versicherung|spedizione|spedizioni|assicurazione|garanzia|envio|seguro|verzending|verzekering|gift wrap|insure|shipping protection|route protection)\b/i.test(
     plainUpper(title).toLowerCase(),
   );
 }

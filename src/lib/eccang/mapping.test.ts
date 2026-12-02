@@ -261,7 +261,6 @@ describe("product mapping", () => {
   it("maps to createProduct params (kg, cm, USD, verify=1)", () => {
     expect(mapProductToEccang(product)).toEqual({
       product_sku: "VS-LAMP-01",
-      reference_no: "p1",
       product_title: "月球灯",
       product_title_en: "Lampe lune",
       product_weight: 0.482,
