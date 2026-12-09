@@ -147,7 +147,92 @@ export function parcelExtras(
     boxWeightG: box?.weightG ?? 0,
     packagingWeightG: productPackagingG(quoteJson),
     packagingLadder: settings.packaging_ladder,
+    billedWeightByQty: billedWeightOverrides(quoteJson),
   };
+}
+
+/** Max quantity a billed weight can be entered for (« colis au volume »). */
+export const BILLED_WEIGHT_MAX_QTY = 50;
+/** Rows of the « Poids facturé » form (filled + empty ones). */
+export const BILLED_WEIGHT_FORM_ROWS = 8;
+/** Max billed weight that can be entered (grams). */
+export const BILLED_WEIGHT_MAX_G = 30_000;
+
+/**
+ * One billed weight entered by hand: the carrier bills a parcel of `quantity` units at
+ * `weightG` (carton « au volume »), since `at` (YYYY-MM-DD), with an optional note.
+ */
+export type BilledWeightEntry = { quantity: number; weightG: number; at: string | null; note: string | null };
+
+/**
+ * quote_json.billed_weight_by_qty: { "<quantity>": { g, at, note } }, sorted by quantity.
+ * Bad entries are skipped.
+ */
+export function billedWeightEntries(quoteJson: QuoteJson): BilledWeightEntry[] {
+  const raw = quoteJson?.billed_weight_by_qty;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+  const entries: BilledWeightEntry[] = [];
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const quantity = Number(key);
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > BILLED_WEIGHT_MAX_QTY) continue;
+    const row = value && typeof value === "object" ? (value as Record<string, unknown>) : { g: value };
+    const weightG = Number(row.g);
+    if (!Number.isFinite(weightG) || weightG <= 0 || weightG > BILLED_WEIGHT_MAX_G) continue;
+    entries.push({
+      quantity,
+      weightG: Math.round(weightG),
+      at: typeof row.at === "string" && /^\d{4}-\d{2}-\d{2}/.test(row.at) ? row.at.slice(0, 10) : null,
+      note: typeof row.note === "string" && row.note.trim() ? row.note.trim().slice(0, 200) : null,
+    });
+  }
+  return entries.sort((a, b) => a.quantity - b.quantity);
+}
+
+/** Pricing-engine map quantity → billed grams, or null when none was entered. */
+export function billedWeightOverrides(quoteJson: QuoteJson): Record<number, number> | null {
+  const entries = billedWeightEntries(quoteJson);
+  if (entries.length === 0) return null;
+  return Object.fromEntries(entries.map((entry) => [entry.quantity, entry.weightG]));
+}
+
+/**
+ * Form value in kg ("2,1" or "2.1") → grams; empty → null (remove); invalid → NaN.
+ */
+export function parseBilledWeightKg(raw: unknown): number | null {
+  const text = String(raw ?? "").trim().replace(",", ".");
+  if (!text) return null;
+  const kg = Number(text);
+  if (!Number.isFinite(kg) || kg <= 0) return Number.NaN;
+  const grams = Math.round(kg * 1000);
+  return grams > BILLED_WEIGHT_MAX_G ? Number.NaN : grams;
+}
+
+/**
+ * New billed_weight_by_qty after an edit: entries whose weight did not change keep their
+ * date; new or changed ones get `today`. Returns the map and the quantities that changed.
+ */
+export function mergeBilledWeights(
+  previous: BilledWeightEntry[],
+  next: Array<{ quantity: number; weightG: number; note: string | null }>,
+  today: string,
+) {
+  const before = new Map(previous.map((entry) => [entry.quantity, entry]));
+  const map: Record<string, { g: number; at: string; note?: string }> = {};
+  const changed: number[] = [];
+  for (const row of next) {
+    const old = before.get(row.quantity);
+    const same = old != null && old.weightG === row.weightG;
+    if (!same) changed.push(row.quantity);
+    map[String(row.quantity)] = {
+      g: row.weightG,
+      at: same && old?.at ? old.at : today,
+      ...(row.note ? { note: row.note } : {}),
+    };
+  }
+  for (const old of previous) {
+    if (!next.some((row) => row.quantity === old.quantity)) changed.push(old.quantity);
+  }
+  return { map, changed: changed.sort((a, b) => a - b) };
 }
 
 /** Form values: empty → null (no box); otherwise a number ≥ 0 (NaN = invalid). */

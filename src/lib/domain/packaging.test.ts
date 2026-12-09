@@ -78,6 +78,7 @@ describe("packaging and box", () => {
       boxWeightG: 25,
       packagingWeightG: null,
       packagingLadder: ladder,
+      billedWeightByQty: null,
     });
     expect(parcelExtras({ packaging_weight_g: 40 }, { fx_rmb_per_eur: 7.5, packaging_ladder: ladder }).packagingWeightG).toBe(40);
     expect(parseBoxField("")).toBeNull();
