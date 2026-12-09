@@ -666,7 +666,9 @@
       "coveredPrice": "Code postal couvert : {value}",
       "coveredHint": "2e prix : si le code postal est livré par {line} (zones limitées). Sinon, prix du haut.",
       "parcelWeight": "{content} g + {packaging} g emb.",
-      "parcelWeightOnly": "{weight} g"
+      "parcelWeightOnly": "{weight} g",
+      "volumeBilled": "Colis au volume : facturé {kg} kg",
+      "volumeNote": "« Colis au volume » : pour ces quantités, le carton est grand par rapport au poids, et le transporteur facture le colis au volume (son encombrement) et non à son poids réel. Le prix affiché est calculé avec le poids qu'il facture vraiment, indiqué dans la case."
     },
     "carousel": {
       "label": "Photos Shopify de {title}",
@@ -2743,6 +2745,22 @@
         "empty": "Aucun produit en stock avec des ventes."
       },
       "search": "Rechercher : n° de commande, SKU, produit"
+    },
+    "billedWeight": {
+      "title": "Poids facturé par le transporteur (colis au volume)",
+      "lead": "Quand un lot part dans un grand carton, le transporteur ne facture pas le poids réel mais le volume du carton. Indique ici, pour la quantité concernée, le poids qu'il facture vraiment (relevé Tongyou / 待入库确认). L'app recalcule le prix de cette quantité avec ce poids.",
+      "how1": "Le prix change partout : COGS, tableau par variante, fiche vue par le client, facturation. Les autres quantités restent calculées au poids réel.",
+      "how2": "Le client voit « Colis au volume : facturé X kg » sous le prix concerné, avec une explication, et reçoit une notification à chaque changement.",
+      "how3": "Rien ne change tant que tu n'as pas enregistré. Si tu changes plutôt le carton à l'entrepôt, ne mets rien (ou vide le poids pour revenir au poids réel).",
+      "active": "En place : {list}",
+      "none": "Aucune quantité au volume : tout est calculé au poids réel.",
+      "qty": "Quantité",
+      "kg": "Poids facturé (kg)",
+      "note": "Note (carton, commande…)",
+      "since": "Depuis le",
+      "notePlaceholder": "ex. carton 61×19×15, relevé Tongyou 05/12",
+      "removeHint": "Pour enlever une quantité, vide son poids puis enregistre.",
+      "save": "Enregistrer et prévenir le client"
     }
   },
   "support": {

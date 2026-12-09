@@ -5,6 +5,10 @@ import { useLocale, useTranslations } from "next-intl";
 import { computeEconomics, type FinancialProfile } from "@/lib/domain/economics";
 import { Badge } from "@/components/ui/badge";
 import { formatAmount, formatRatio } from "@/lib/format";
+
+function formatKg(grams: number, locale: string) {
+  return (grams / 1000).toLocaleString(locale, { maximumFractionDigits: 2 });
+}
 import { carrierLineLabel } from "@/lib/domain/carrier-rules";
 import {
   cellUsesOtherLine,
@@ -216,6 +220,11 @@ export function CogsMatrix({
                               : t("parcelWeightOnly", { weight: cell.weightG })}
                           </span>
                         ) : null}
+                        {cell.billedWeightManual && cell.billedWeightG != null ? (
+                          <span className="tabular mt-0.5 block text-[11px] font-semibold text-[var(--gold-text)]">
+                            {t("volumeBilled", { kg: formatKg(cell.billedWeightG, locale) })}
+                          </span>
+                        ) : null}
                         {cellUsesOtherLine(cell, market.line) ? (
                           <span className="block text-[11px] font-semibold text-[var(--gold-text)]">
                             {carrierLineLabel({ carrier: cell.carrier as string, lineName: cell.lineName })}
@@ -238,6 +247,11 @@ export function CogsMatrix({
           </table>
         </div>
       )}
+      {markets.some((market) => market.cells.some((cell) => cell.billedWeightManual)) ? (
+        <p className="mt-3 rounded-lg bg-[var(--gold-soft,#fdf6e3)] px-3 py-2 text-[12px] text-[var(--ink)]">
+          {t("volumeNote")}
+        </p>
+      ) : null}
       <p className="mt-3 text-[12px] text-[var(--muted)]">
         {mode === "roas" ? t("roasNote", { margin: profile.target_margin_pct }) : t("formulaNote")}{" "}
         {mode === "cogs" ? t("carrierNote") : null}

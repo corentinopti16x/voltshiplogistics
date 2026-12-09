@@ -666,7 +666,9 @@
       "coveredPrice": "Postcode covered: {value}",
       "coveredHint": "2nd price: when the postcode is served by {line} (limited zones). Otherwise, the top price.",
       "parcelWeight": "{content} g + {packaging} g pack.",
-      "parcelWeightOnly": "{weight} g"
+      "parcelWeightOnly": "{weight} g",
+      "volumeBilled": "Volume parcel: billed {kg} kg",
+      "volumeNote": "“Volume parcel”: for these quantities the carton is large for its weight, so the carrier bills the parcel by its volume, not its actual weight. The price shown uses the weight the carrier really bills, shown in the cell."
     },
     "carousel": {
       "label": "Shopify photos of {title}",
@@ -2743,6 +2745,22 @@
         "empty": "No stocked product with sales."
       },
       "search": "Search: order no., SKU, product"
+    },
+    "billedWeight": {
+      "title": "Weight billed by the carrier (volume parcel)",
+      "lead": "When a set ships in a big carton, the carrier bills the carton's volume, not the actual weight. Enter here, for that quantity, the weight the carrier really bills. The app re-prices that quantity at this weight.",
+      "how1": "The price changes everywhere: COGS, variant table, client product page, invoicing. Other quantities stay at the actual weight.",
+      "how2": "The client sees “Volume parcel: billed X kg” under the price, with an explanation, and is notified of every change.",
+      "how3": "Nothing changes until you save. If you change the carton at the warehouse instead, leave it empty.",
+      "active": "Active: {list}",
+      "none": "No volume quantity: everything is priced at the actual weight.",
+      "qty": "Quantity",
+      "kg": "Billed weight (kg)",
+      "note": "Note (carton, order…)",
+      "since": "Since",
+      "notePlaceholder": "e.g. carton 61×19×15",
+      "removeHint": "To remove a quantity, clear its weight and save.",
+      "save": "Save and notify the client"
     }
   },
   "support": {

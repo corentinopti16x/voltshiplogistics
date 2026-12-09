@@ -12,6 +12,7 @@ import { ProductPhoto } from "@/components/client/product-photo";
 import { SourcerShell } from "@/components/sourcer/sourcer-shell";
 import { SourcingWorkForm } from "@/components/sourcer/sourcing-work-form";
 import { AnnouncedPricesForm } from "@/components/sourcer/announced-prices-form";
+import { BilledWeightsForm } from "@/components/sourcer/billed-weights-form";
 import { AnnouncedKitPricesForm } from "@/components/sourcer/announced-kit-prices-form";
 import { calculateProductCogsMatrix, getProductMarkets } from "@/lib/pricing/server";
 import { matrixViews } from "@/lib/pricing/matrix-view";
@@ -223,6 +224,9 @@ export default async function SourcerProductPage({
             missingReason={matrix.missingReason}
             packPieces={packPieces(product.quote_json)}
           />
+          <div className="mt-6">
+            <BilledWeightsForm productId={product.id} quoteJson={product.quote_json} />
+          </div>
         </Fold>
       ) : null}
 

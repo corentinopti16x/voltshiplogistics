@@ -101,6 +101,11 @@ export type BilledWeightInput = {
   carrier: string;
   destination: string;
   volumetricDivisors?: VolumetricDivisors | null;
+  /**
+   * Weight the carrier really bills for this parcel, entered by hand by Voltship (parcel
+   * that ships « au volume »). When set it replaces the computed weight (USA minimum kept).
+   */
+  overrideG?: number | null;
 };
 
 /**
@@ -108,11 +113,33 @@ export type BilledWeightInput = {
  * 8000), at least 50 g for the USA. Actual weight when dimensions are unknown.
  */
 export function billedWeightG(input: BilledWeightInput) {
+  const manual = validOverride(input.overrideG);
+  if (manual != null) {
+    const billed = normalizeDestination(input.destination) === "US" ? Math.max(manual, US_MIN_BILLABLE_G) : manual;
+    return Math.round(billed);
+  }
   const divisor = volumetricDivisorFor(input.carrier, input.volumetricDivisors ?? DEFAULT_VOLUMETRIC_DIVISORS);
   const volumetric = volumetricWeightG(input.dimensionsCm, input.quantity ?? 1, divisor) ?? 0;
   let billed = Math.max(input.actualG, volumetric);
   if (normalizeDestination(input.destination) === "US") billed = Math.max(billed, US_MIN_BILLABLE_G);
   return Math.round(billed);
+}
+
+/** A hand-entered billed weight (grams > 0), else null. */
+function validOverride(raw: number | null | undefined) {
+  const value = Number(raw);
+  return raw != null && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/**
+ * Billed weights entered by hand per quantity (« colis au volume »): quantity → grams.
+ * Set on the product sheet when the carrier bills a parcel of n units above its weight.
+ */
+export type BilledWeightOverrides = Record<number, number>;
+
+/** Hand-entered billed weight for `quantity` units, or null (computed weight). */
+export function billedWeightOverrideFor(overrides: BilledWeightOverrides | null | undefined, quantity: number) {
+  return validOverride(overrides?.[quantity]);
 }
 
 /** Packaging added once per parcel (mailer bag, filler, label) for a small parcel. */
@@ -249,6 +276,13 @@ export type PricingInput = {
   boxPrice?: number | null;
   /** Weight of that box (grams per unit sold). */
   boxWeightG?: number | null;
+  /**
+   * Billed weight entered by hand per quantity (parcel shipped « au volume »). For a
+   * quantity listed here the line and the transport are priced at that weight.
+   */
+  billedWeightByQty?: BilledWeightOverrides | null;
+  /** Billed weight forced for this parcel (set internally from `billedWeightByQty`). */
+  billedWeightOverrideG?: number | null;
 };
 
 export type CogsBreakdown = {
@@ -262,6 +296,8 @@ export type CogsBreakdown = {
   weightG: number;
   /** Weight the carrier bills: max(actual, volumetric), USA ≥ 50 g. Equals weightG without dimensions. */
   billedWeightG: number;
+  /** True when `billedWeightG` was entered by hand (parcel shipped « au volume »). */
+  billedWeightManual?: boolean;
   /** Volumetric weight for the chosen carrier, null without dimensions. */
   volumetricWeightG: number | null;
   /** The chosen line ships under the client's IOSS number (informational). */
@@ -348,6 +384,7 @@ type CellQuery = Pick<
   | "allowedLines"
   | "batteryInternal"
   | "autoCarriers"
+  | "billedWeightOverrideG"
 >;
 
 /** quote_json.battery_internal — ticked on the sourcer sheet (« Batterie intégrée »). */
@@ -370,6 +407,7 @@ function matchingCells(cells: RateCell[], input: CellQuery) {
       carrier,
       destination,
       volumetricDivisors: input.volumetricDivisors,
+      overrideG: input.billedWeightOverrideG,
     });
   const matches: RateCell[] = [];
   for (const cell of cells) {
@@ -466,6 +504,7 @@ export function listRateOptions(cells: RateCell[], input: CellQuery): RateOption
       carrier: cell.carrier,
       destination,
       volumetricDivisors: input.volumetricDivisors,
+      overrideG: input.billedWeightOverrideG,
     }),
   }));
 }
@@ -490,7 +529,9 @@ export function calculateCogs(input: PricingInput): CogsBreakdown | null {
   });
   const packagingWeightG = parts.packagingG;
   const parcelWeight = parts.totalG;
-  const selected = selectRateCell(input.cells, { ...input, weightG: parcelWeight, quantity });
+  // Billed weight entered by hand for this quantity (« colis au volume ») wins over the computed one.
+  const manualG = input.billedWeightOverrideG ?? billedWeightOverrideFor(input.billedWeightByQty, quantity);
+  const selected = selectRateCell(input.cells, { ...input, weightG: parcelWeight, quantity, billedWeightOverrideG: manualG });
   if (!selected) return null;
   const { cell } = selected;
   const billed = billedWeightG({
@@ -500,6 +541,7 @@ export function calculateCogs(input: PricingInput): CogsBreakdown | null {
     carrier: cell.carrier,
     destination: cell.destination,
     volumetricDivisors: input.volumetricDivisors,
+    overrideG: manualG,
   });
   const volumetric = volumetricWeightG(
     input.dimensionsCm,
@@ -532,6 +574,7 @@ export function calculateCogs(input: PricingInput): CogsBreakdown | null {
     quantity,
     weightG: parcelWeight,
     billedWeightG: billed,
+    ...(manualG != null ? { billedWeightManual: true } : {}),
     volumetricWeightG: volumetric,
     iossRequired: cell.iossRequired === true,
     clientPrice: money(input.clientPrice),

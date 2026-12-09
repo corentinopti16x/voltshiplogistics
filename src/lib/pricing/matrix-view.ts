@@ -24,6 +24,8 @@ export type CogsMatrixCellView = {
   weightG: number | null;
   /** Billed weight (volumetric / USA minimum); shown when it differs from weightG. */
   billedWeightG: number | null;
+  /** The billed weight was entered by Voltship (carton billed « au volume » by the carrier). */
+  billedWeightManual: boolean;
   iossRequired: boolean;
   carrier: string | null;
   lineName: string | null;
@@ -96,6 +98,7 @@ export function matrixViews(matrix: MatrixLike) {
         cogsPerUnit: cell.breakdown?.cogsPerUnit ?? null,
         weightG: cell.breakdown?.weightG ?? null,
         billedWeightG: cell.breakdown?.billedWeightG ?? null,
+        billedWeightManual: cell.breakdown?.billedWeightManual === true,
         iossRequired: cell.breakdown?.iossRequired === true,
         carrier: cell.breakdown?.carrier ?? null,
         lineName: cell.breakdown?.lineName ?? null,
