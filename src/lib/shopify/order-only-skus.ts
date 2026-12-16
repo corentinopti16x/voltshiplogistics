@@ -134,7 +134,9 @@ export async function importOrderOnlySkus() {
       created_date: new Date().toISOString().slice(0, 10),
       lifecycle_status: "testing",
       sourcing_status: "validated",
-      migration_state: "imported_auto",
+      // Not "imported_auto": the catalog reconcile archives auto products no Shopify listing
+      // points to, and these have no listing (that is the whole point).
+      migration_state: "imported_pending",
       quote_json: {
         _request: {
           description: `Vendu sur ${item.orders} commande(s) Shopify depuis le ${item.firstDate} sans fiche produit (option ou upsell hors catalogue).`,
