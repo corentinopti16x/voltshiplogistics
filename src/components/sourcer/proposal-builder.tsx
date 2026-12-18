@@ -144,7 +144,6 @@ export function ProposalBuilder({ countries }: { countries: string[] }) {
           body > *:not(#proposal-print) { display: none !important; }
           #proposal-print { display: block !important; }
           #proposal-print article { border: 0 !important; border-radius: 0 !important; }
-          #proposal-print section { break-inside: avoid; }
           * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
           @page { size: A4; margin: 0; }
         }

@@ -43,6 +43,8 @@ export type ProposalAlternative = {
   cells: (ProposalCell | null)[];
 };
 
+type PricedLine = ProposalAlternative & { unit: ProposalMarket["unit"] };
+
 /** Other lines shown per market, besides the main (cheapest) one. */
 const PROPOSAL_MAX_ALTERNATIVES = 3;
 
@@ -116,7 +118,12 @@ export async function buildProposalAction(input: {
             : null,
         );
       // Every other line able to ship the parcel, priced with the same engine (line forced).
-      const alternativesByMarket = new Map<string, ProposalAlternative[]>();
+      const alternativesByMarket = new Map<string, PricedLine[]>();
+      const unitOf = (b: NonNullable<(typeof matrix.markets)[number]["cells"][number]["breakdown"]>) => ({
+        product: Math.round((b.product + (b.box ?? 0) + b.commission) * 100) / 100,
+        shipping: b.shipping,
+        handling: b.handling,
+      });
       // Lines still « pending » on the Transport page are offered too (to open if the prospect picks one).
       const pendingMatrix = await calculateProductCogsMatrix(draft, {
         markets,
@@ -129,9 +136,9 @@ export async function buildProposalAction(input: {
       for (const market of matrix.markets) {
         const one = market.cells.find((cell) => cell.quantity === 1)?.breakdown ?? null;
         const seen = new Set([one ? `${one.carrier}|${one.lineName ?? ""}` : ""]);
-        const alternatives: ProposalAlternative[] = [];
+        const alternatives: PricedLine[] = [];
         for (const option of pendingMatrix.markets.find((m) => m.destination === market.destination)?.options ?? []) {
-          if (alternatives.length >= PROPOSAL_MAX_ALTERNATIVES) break;
+          if (alternatives.length > PROPOSAL_MAX_ALTERNATIVES) break;
           const key = `${option.carrier}|${option.lineName ?? ""}`;
           if (seen.has(key)) continue;
           seen.add(key);
@@ -153,9 +160,9 @@ export async function buildProposalAction(input: {
               lineSettings.get(lineSettingKey(market.destination, option.carrier, option.lineName))?.deliveryDays ??
               option.deliveryRange,
             cells: toCells(forcedMarket.cells),
+            unit: unitOf(first),
           });
         }
-        alternatives.sort((a, b) => (a.cells[0]?.total ?? Infinity) - (b.cells[0]?.total ?? Infinity));
         alternativesByMarket.set(market.destination, alternatives);
       }
       products.push({
@@ -167,19 +174,28 @@ export async function buildProposalAction(input: {
           const setting = one
             ? lineSettings.get(lineSettingKey(market.destination, one.carrier, one.lineName))
             : null;
+          const open: PricedLine | null = one
+            ? {
+                line: one.lineName ?? one.carrier,
+                delivery: setting?.deliveryDays ?? one.deliveryRange ?? null,
+                unit: unitOf(one),
+                cells: toCells(market.cells),
+              }
+            : null;
+          // The cheapest line (open or pending) is the one shown first; the others below it.
+          const pool = [...(open ? [open] : []), ...(alternativesByMarket.get(market.destination) ?? [])].sort(
+            (a, b) => (a.cells[0]?.total ?? Infinity) - (b.cells[0]?.total ?? Infinity),
+          );
+          const best = pool[0] ?? null;
           return {
             destination: market.destination,
-            line: one ? (one.lineName ?? one.carrier) : null,
-            delivery: setting?.deliveryDays ?? one?.deliveryRange ?? null,
-            unit: one
-              ? {
-                  product: Math.round((one.product + (one.box ?? 0) + one.commission) * 100) / 100,
-                  shipping: one.shipping,
-                  handling: one.handling,
-                }
-              : null,
-            cells: toCells(market.cells),
-            alternatives: alternativesByMarket.get(market.destination) ?? [],
+            line: best?.line ?? null,
+            delivery: best?.delivery ?? null,
+            unit: best?.unit ?? null,
+            cells: best?.cells ?? toCells(market.cells),
+            alternatives: pool
+              .slice(1, 1 + PROPOSAL_MAX_ALTERNATIVES)
+              .map(({ line, delivery, cells }) => ({ line, delivery, cells })),
           };
         }),
       });
