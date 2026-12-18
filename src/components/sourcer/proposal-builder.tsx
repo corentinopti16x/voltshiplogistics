@@ -358,6 +358,33 @@ export function ProposalBuilder({ countries }: { countries: string[] }) {
                         </div>
                       ))}
                     </div>
+                    {market.alternatives.length > 0 ? (
+                      <div className="mt-4 border-t border-[#e3e7ef] pt-3">
+                        <p className="text-xs font-semibold text-[#5b6577]">{t("doc.otherLines")}</p>
+                        <table className="mt-2 w-full text-sm tabular-nums">
+                          <tbody>
+                            {market.alternatives.map((alt) => (
+                              <tr key={alt.line} className="border-b border-[#f0f2f6] last:border-0">
+                                <td className="py-2 pr-3 text-left">
+                                  <span className="font-semibold text-[#14213d]">{alt.line}</span>
+                                  {alt.delivery ? (
+                                    <span className="text-[#5b6577]"> · {t("doc.delivery", { delay: deliveryText(alt.delivery) })}</span>
+                                  ) : null}
+                                </td>
+                                {alt.cells.map((cell, cellIndex) => (
+                                  <td key={cellIndex} className="py-2 pl-2 text-right">
+                                    <span className="block text-[11px] text-[#5b6577]">
+                                      {t("doc.units", { count: PROPOSAL_QUANTITIES[cellIndex] })}
+                                    </span>
+                                    <span className="font-semibold">{cell ? money(cell.total) : "—"}</span>
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : null}
                     {detail && market.unit ? (
                       <div className="mt-4 border-t border-[#e3e7ef] pt-3">
                         <p className="text-xs font-semibold text-[#5b6577]">{t("doc.splitTitle")}</p>

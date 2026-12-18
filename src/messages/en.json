@@ -2671,6 +2671,7 @@
         "line": "Shipping: {line}",
         "perUnit": "{price} / unit",
         "splitTitle": "Price split for 1 unit",
+        "otherLines": "Other available carriers",
         "parts": {
           "product": "Product",
           "shipping": "Shipping",
