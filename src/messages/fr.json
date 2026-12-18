@@ -2671,6 +2671,7 @@
         "line": "Transport : {line}",
         "perUnit": "{price} / unité",
         "splitTitle": "Détail du prix pour 1 unité",
+        "otherLines": "Autres transporteurs possibles",
         "parts": {
           "product": "Produit",
           "shipping": "Transport",

@@ -33,7 +33,18 @@ export type ProposalMarket = {
   unit: { product: number; shipping: number; handling: number } | null;
   /** One entry per parcel size, null when no line carries that weight. */
   cells: (ProposalCell | null)[];
+  /** Other carrier lines for the same market (cheapest first), each with its own prices. */
+  alternatives: ProposalAlternative[];
 };
+
+export type ProposalAlternative = {
+  line: string;
+  delivery: string | null;
+  cells: (ProposalCell | null)[];
+};
+
+/** Other lines shown per market, besides the main (cheapest) one. */
+const PROPOSAL_MAX_ALTERNATIVES = 3;
 
 export type ProposalProduct = {
   name: string;
@@ -98,6 +109,45 @@ export async function buildProposalAction(input: {
         pricingProfile,
       });
       if (matrix.missingReason === "grid") return { ok: false, error: "grid" };
+      const toCells = (cells: (typeof matrix.markets)[number]["cells"]) =>
+        cells.map((cell) =>
+          cell.breakdown
+            ? { quantity: cell.quantity, total: cell.breakdown.cogs, perUnit: cell.breakdown.cogsPerUnit }
+            : null,
+        );
+      // Every other line able to ship the parcel, priced with the same engine (line forced).
+      const alternativesByMarket = new Map<string, ProposalAlternative[]>();
+      for (const market of matrix.markets) {
+        const one = market.cells.find((cell) => cell.quantity === 1)?.breakdown ?? null;
+        const seen = new Set([one ? `${one.carrier}|${one.lineName ?? ""}` : ""]);
+        const alternatives: ProposalAlternative[] = [];
+        for (const option of market.options) {
+          if (alternatives.length >= PROPOSAL_MAX_ALTERNATIVES) break;
+          const key = `${option.carrier}|${option.lineName ?? ""}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const forced = await calculateProductCogsMatrix(draft, {
+            markets: [market.destination],
+            quantities: PROPOSAL_QUANTITIES,
+            carrierPreferences: { [market.destination]: { carrier: option.carrier, lineName: option.lineName } },
+            carrierRules: EMPTY_CARRIER_RULES,
+            pricingProfile,
+          });
+          const forcedMarket = forced.markets[0];
+          const first = forcedMarket?.cells.find((cell) => cell.quantity === 1)?.breakdown ?? null;
+          // The engine falls back to another line when the forced one has no bracket: skip it.
+          if (!forcedMarket || !first || `${first.carrier}|${first.lineName ?? ""}` !== key) continue;
+          alternatives.push({
+            line: option.lineName ?? option.carrier,
+            delivery:
+              lineSettings.get(lineSettingKey(market.destination, option.carrier, option.lineName))?.deliveryDays ??
+              option.deliveryRange,
+            cells: toCells(forcedMarket.cells),
+          });
+        }
+        alternatives.sort((a, b) => (a.cells[0]?.total ?? Infinity) - (b.cells[0]?.total ?? Infinity));
+        alternativesByMarket.set(market.destination, alternatives);
+      }
       products.push({
         name: item.name,
         weightG: item.weightG,
@@ -118,11 +168,8 @@ export async function buildProposalAction(input: {
                   handling: one.handling,
                 }
               : null,
-            cells: market.cells.map((cell) =>
-              cell.breakdown
-                ? { quantity: cell.quantity, total: cell.breakdown.cogs, perUnit: cell.breakdown.cogsPerUnit }
-                : null,
-            ),
+            cells: toCells(market.cells),
+            alternatives: alternativesByMarket.get(market.destination) ?? [],
           };
         }),
       });
