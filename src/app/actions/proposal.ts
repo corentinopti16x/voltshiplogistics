@@ -35,8 +35,6 @@ export type ProposalMarket = {
   cells: (ProposalCell | null)[];
   /** Other carrier lines for the same market (cheapest first), each with its own prices. */
   alternatives: ProposalAlternative[];
-  /** Temporary diagnostics of the alternative lines (to remove). */
-  debug?: string[];
 };
 
 export type ProposalAlternative = {
@@ -119,14 +117,20 @@ export async function buildProposalAction(input: {
         );
       // Every other line able to ship the parcel, priced with the same engine (line forced).
       const alternativesByMarket = new Map<string, ProposalAlternative[]>();
-      const debugByMarket = new Map<string, string[]>();
+      // Lines still « pending » on the Transport page are offered too (to open if the prospect picks one).
+      const pendingMatrix = await calculateProductCogsMatrix(draft, {
+        markets,
+        quantities: [1],
+        carrierPreferences: {},
+        carrierRules: EMPTY_CARRIER_RULES,
+        pricingProfile,
+        includePendingLines: true,
+      });
       for (const market of matrix.markets) {
         const one = market.cells.find((cell) => cell.quantity === 1)?.breakdown ?? null;
         const seen = new Set([one ? `${one.carrier}|${one.lineName ?? ""}` : ""]);
         const alternatives: ProposalAlternative[] = [];
-        const debug: string[] = [`options=${market.options?.length ?? "undef"} main=${[...seen][0]}`];
-        debugByMarket.set(market.destination, debug);
-        for (const option of market.options ?? []) {
+        for (const option of pendingMatrix.markets.find((m) => m.destination === market.destination)?.options ?? []) {
           if (alternatives.length >= PROPOSAL_MAX_ALTERNATIVES) break;
           const key = `${option.carrier}|${option.lineName ?? ""}`;
           if (seen.has(key)) continue;
@@ -137,10 +141,10 @@ export async function buildProposalAction(input: {
             carrierPreferences: { [market.destination]: { carrier: option.carrier, lineName: option.lineName } },
             carrierRules: EMPTY_CARRIER_RULES,
             pricingProfile,
+            includePendingLines: true,
           });
           const forcedMarket = forced.markets[0];
           const first = forcedMarket?.cells.find((cell) => cell.quantity === 1)?.breakdown ?? null;
-          debug.push(`${key} -> ${first ? `${first.carrier}|${first.lineName ?? ""}` : "null"} (${forced.missingReason ?? "ok"})`);
           // The engine falls back to another line when the forced one has no bracket: skip it.
           if (!forcedMarket || !first || `${first.carrier}|${first.lineName ?? ""}` !== key) continue;
           alternatives.push({
@@ -176,7 +180,6 @@ export async function buildProposalAction(input: {
               : null,
             cells: toCells(market.cells),
             alternatives: alternativesByMarket.get(market.destination) ?? [],
-            debug: debugByMarket.get(market.destination),
           };
         }),
       });

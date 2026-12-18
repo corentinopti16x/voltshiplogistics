@@ -335,6 +335,11 @@ export async function calculateProductCogsMatrix(
      */
     pricingProfile?: ClientPricingProfile | null;
     /**
+     * Also price lines still « pending » on the Transport page (prospect proposals only:
+     * never for a client's product).
+     */
+    includePendingLines?: boolean;
+    /**
      * Early-estimate overrides: run the same engine on client-declared values when
      * Voltship has not set weight/channel/price yet. `commissionPct` replaces the
      * client's sourcing commission (0 = no Voltship sourcing commission applied).
@@ -400,7 +405,9 @@ export async function calculateProductCogsMatrix(
       : baseProfile;
 
   const [cells, gridEffectiveDate] = await Promise.all([
-    loadRateCells(activeGridVersion, markets, effective.channel),
+    loadRateCellsFor(activeGridVersion, markets, [effective.channel], {
+      includePending: options.includePendingLines === true,
+    }),
     getGridEffectiveDate(activeGridVersion),
   ]);
   const unitWeightG = effective.weightG;
